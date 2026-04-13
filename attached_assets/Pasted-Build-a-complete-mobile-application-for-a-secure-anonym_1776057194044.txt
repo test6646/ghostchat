@@ -1,0 +1,171 @@
+Build a complete mobile application for a secure, anonymous, temporary chat system with a premium dark UI. The app must be lightweight, fast, and privacy-focused.
+
+Core Idea:
+Users connect using a one-time 16-character secret key instead of phone numbers or accounts. No personal identity should be required.
+
+---
+
+1. Connection System:
+
+* Generate a secure 16-character key using strong randomness
+* Include letters, numbers, and symbols
+* User selects expiry duration:
+
+  * 1 hour, 24 hours, 48 hours, 72 hours
+* Key is single-use and expires after time or first connection
+
+---
+
+2. Backend (Supabase):
+
+* Use Supabase for database, storage, and realtime signaling
+* Automatically design schema for:
+
+  * Temporary sessions
+  * Anonymous participants (device-based)
+  * Encrypted messages
+* Store only encrypted data
+* Auto-delete expired data (sessions, messages, media)
+
+---
+
+3. End-to-End Encryption:
+
+* Encrypt all messages and media on-device
+* Decrypt only on receiving device
+* Backend must never access plaintext
+
+---
+
+4. Messaging Features:
+   Support:
+
+* Text messages
+* Image sharing (compressed, limited)
+* URL sharing
+* Location sharing (lat/lng)
+* Reminder messages (scheduled notifications)
+
+Constraints:
+
+* Max 3 images per session
+* No video support
+* Encrypt everything before upload
+
+---
+
+5. Reminder System:
+
+* Users can create reminder messages with a scheduled time
+* Trigger:
+
+  * Local notification (primary)
+  * Backend-triggered notification (fallback)
+
+---
+
+6. Walkie-Talkie (Push-to-Talk Audio):
+   Implement a lightweight real-time audio feature:
+
+Flow:
+
+* User initiates “Walkie-Talkie” request
+* Receiver gets prompt: Accept / Reject
+* If accepted:
+
+  * Establish real-time audio connection using WebRTC
+  * Use Supabase Realtime only for signaling
+
+Behavior:
+
+* Push-to-talk model (not full-duplex call)
+* User holds button to speak, releases to stop
+* Only one user speaks at a time
+
+Controls:
+
+* “Talk” button (press & hold)
+* “Over” (switch turn)
+* “Hold” (pause transmission)
+* “End” (terminate session)
+
+Requirements:
+
+* Optimize for low bandwidth
+* Minimize battery usage
+* Automatically handle disconnects
+
+---
+
+7. Real-Time Messaging:
+
+* Use Supabase Realtime
+* Ensure instant message delivery
+* Handle reconnection and sync
+
+---
+
+8. Security & Abuse Prevention:
+
+* Rate limit key generation and entry
+* Prevent brute-force attacks
+* Use temporary session validation
+* Optional CAPTCHA
+
+---
+
+9. UI / UX Design:
+   Theme: Premium “Secret Agent”
+
+Colors:
+
+* Background: #0F0E0E
+* Accent: #AD9A72
+
+Design:
+
+* Minimal, smooth, futuristic
+* Lightweight UI
+
+Screens:
+
+* Generate Key
+* Enter Key
+* Chat screen
+* Media preview
+* Reminder setup
+* Walkie-talkie interface
+* Session expiry indicator
+
+---
+
+10. Notifications:
+
+* Notify when:
+
+  * User joins via key
+  * New message arrives
+  * Reminder triggers
+  * Walkie-talkie request received
+
+---
+
+11. Platform & Stack:
+
+* Flutter (preferred) or React Native
+* Supabase (backend, realtime, storage)
+* WebRTC (audio communication)
+
+---
+
+12. Performance:
+
+* Keep app lightweight
+* Compress images before upload
+* Optimize real-time connections
+* Reduce battery and data usage
+
+---
+
+Goal:
+Create a secure, anonymous, temporary messaging app with encrypted communication, auto-expiry, and a unique push-to-talk walkie-talkie feature, while maintaining a premium and lightweight user experience.
