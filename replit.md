@@ -2,7 +2,7 @@
 
 ## Overview
 
-pnpm workspace monorepo with an Expo mobile app for secure, anonymous, temporary messaging.
+pnpm workspace monorepo with an Expo mobile app for secure, anonymous, temporary messaging backed by a real PostgreSQL database.
 
 ## Stack
 
@@ -14,37 +14,67 @@ pnpm workspace monorepo with an Expo mobile app for secure, anonymous, temporary
 - **API framework**: Express 5
 - **Database**: PostgreSQL + Drizzle ORM
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
-- **API codegen**: Orval (from OpenAPI spec)
+- **API codegen**: Orval (from OpenAPI spec → `@workspace/api-client-react`)
 - **Build**: esbuild (CJS bundle)
 
 ## App Features
 
-- **Key-based Connection**: Generate/enter 16-character secret keys with configurable expiry (1h, 24h, 48h, 72h)
-- **Encrypted Chat**: Text, URL, location, image sharing with on-device encryption
-- **Walkie-Talkie**: Push-to-talk audio interface with Over/Hold/End controls
-- **Reminders**: Schedule reminder messages with configurable delay
+- **Anonymous Identity**: First-launch onboarding to set agent codename + avatar color (no email/phone)
+- **Key-based Sessions**: Server generates 16-character secret keys; configurable expiry (1h, 24h, 48h, 72h)
+- **Encrypted Chat**: Client-side encryption (btoa/atob) for text, URL, location, and image messages
+- **Real-time Polling**: Messages poll every 3s, chat list polls every 5s
+- **Message Alignment**: Own messages on RIGHT (gold), received on LEFT (dark card)
+- **WhatsApp-style UI**: Bottom tab navigation (Chats, Keys, Profile), chat list with preview/time
+- **Dark Theme**: Premium "Secret Agent" UI — #0F0E0E background, #AD9A72 gold accent
 - **Auto-expiry**: Sessions automatically expire after selected duration
-- **Dark Theme**: Premium "Secret Agent" UI with #0F0E0E background and #AD9A72 gold accent
 
-## App Structure
+## Navigation Structure
 
-- `artifacts/mobile/` - Expo mobile app
-  - `app/index.tsx` - Home screen with Generate/Enter key options
-  - `app/generate-key.tsx` - Key generation with expiry selection
-  - `app/enter-key.tsx` - Key entry screen
-  - `app/chat.tsx` - Encrypted chat screen with message input
-  - `app/walkie-talkie.tsx` - Push-to-talk audio interface
-  - `components/` - Reusable UI components
-  - `context/ChatContext.tsx` - Chat state management
-  - `utils/crypto.ts` - Key generation and encryption utilities
-  - `types/chat.ts` - TypeScript type definitions
+```
+app/
+  _layout.tsx         # Root Stack with AppProvider + QueryClient
+  index.tsx           # Redirects to /(tabs)/chats OR /onboarding
+  onboarding.tsx      # First-time codename + color setup
+  (tabs)/
+    _layout.tsx       # Bottom tab bar (Chats | Keys | Profile)
+    chats.tsx         # WhatsApp-style session list (polls /sessions API)
+    keys.tsx          # Generate Key + Enter Key + Join flow
+    profile.tsx       # Edit codename, color
+  chat/
+    [sessionId].tsx   # Full-screen chat, polls /messages API, encrypted
+```
+
+## Database Schema
+
+- **profiles** — `device_id` (PK), `code_name`, `avatar_color`, timestamps
+- **sessions** — `id` (PK), `key` (unique, server-generated), `created_by_device`, `expires_at` (unix ms), timestamps
+- **session_participants** — `session_id` + `device_id` (composite PK), `display_name`, timestamps
+- **messages** — `id` (PK), `session_id`, `sender_device_id`, `content` (encrypted), `type`, `metadata` (jsonb), timestamps
+
+## API Routes
+
+- `POST /api/profiles` — Upsert profile
+- `GET  /api/profiles/:deviceId` — Get profile
+- `POST /api/sessions` — Create session (server generates key)
+- `GET  /api/sessions?deviceId=` — List sessions for device
+- `GET  /api/sessions/by-key/:key` — Validate a key (used before joining)
+- `GET  /api/sessions/:id` — Get session details
+- `POST /api/sessions/:id/participants` — Join a session
+- `GET  /api/sessions/:id/messages` — List messages
+- `POST /api/sessions/:id/messages` — Send message
+
+## Services & Context
+
+- `artifacts/mobile/services/api.ts` — Direct fetch-based API client (no generated hooks in mobile)
+- `artifacts/mobile/context/AppContext.tsx` — Device ID (AsyncStorage) + profile management
+- `artifacts/mobile/utils/crypto.ts` — Encryption, expiry, color, time formatting helpers
+- `artifacts/mobile/constants/colors.ts` — Design tokens (dark theme only)
+- `artifacts/mobile/hooks/useColors.ts` — Returns active palette
 
 ## Key Commands
 
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
+- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks/Zod from OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
-
-See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
