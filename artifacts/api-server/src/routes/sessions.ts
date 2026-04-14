@@ -188,6 +188,25 @@ router.post("/sessions/:sessionId/participants", async (req, res): Promise<void>
   res.status(201).json(formatSession(session, displayName));
 });
 
+router.get("/sessions/:sessionId/participants", async (req, res): Promise<void> => {
+  const sessionId = Array.isArray(req.params.sessionId)
+    ? req.params.sessionId[0]
+    : req.params.sessionId;
+
+  const participants = await db
+    .select()
+    .from(participantsTable)
+    .where(eq(participantsTable.sessionId, sessionId));
+
+  res.json(
+    participants.map((p) => ({
+      deviceId: p.deviceId,
+      displayName: p.displayName,
+      joinedAt: p.joinedAt.toISOString(),
+    })),
+  );
+});
+
 router.get("/sessions/:sessionId/messages", async (req, res): Promise<void> => {
   const sessionId = Array.isArray(req.params.sessionId)
     ? req.params.sessionId[0]

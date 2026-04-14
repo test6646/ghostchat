@@ -46,6 +46,12 @@ export interface ApiSessionSummary extends ApiSession {
   lastMessageAt?: string | null;
 }
 
+export interface ApiParticipant {
+  deviceId: string;
+  displayName: string;
+  joinedAt: string;
+}
+
 export interface ApiMessage {
   id: string;
   sessionId: string;
@@ -83,6 +89,9 @@ export const api = {
 
   joinSession: (sessionId: string, body: { deviceId: string; displayName: string }) =>
     apiPost<ApiSession>(`/sessions/${encodeURIComponent(sessionId)}/participants`, body),
+
+  getParticipants: (sessionId: string) =>
+    apiGet<ApiParticipant[]>(`/sessions/${encodeURIComponent(sessionId)}/participants`),
 
   listMessages: (sessionId: string) =>
     apiGet<ApiMessage[]>(`/sessions/${encodeURIComponent(sessionId)}/messages`),

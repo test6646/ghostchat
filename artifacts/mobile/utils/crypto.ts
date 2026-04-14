@@ -8,11 +8,14 @@ export type ExpiryOption = {
 };
 
 export const EXPIRY_OPTIONS: ExpiryOption[] = [
-  { label: "1 Hour", value: 3600000 },
-  { label: "24 Hours", value: 86400000 },
-  { label: "48 Hours", value: 172800000 },
-  { label: "72 Hours", value: 259200000 },
+  { label: "1", value: 3600000 },
+  { label: "24", value: 86400000 },
+  { label: "48", value: 172800000 },
+  { label: "72", value: 259200000 },
 ];
+
+export const MAX_IMAGES_PER_SESSION = 10;
+export const MAX_URL_LENGTH = 500;
 
 export function isSessionExpired(expiresAt: number): boolean {
   return Date.now() > expiresAt;

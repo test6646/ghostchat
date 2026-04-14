@@ -1,10 +1,11 @@
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React from "react";
+import React, { useRef } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -104,6 +105,17 @@ export default function ChatsScreen() {
   const colors = useColors();
   const { deviceId, profile } = useApp();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+
+  const swipePan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -60) router.navigate("/(tabs)/keys");
+      },
+    }),
+  ).current;
 
   const topPadding = Platform.OS === "web" ? 67 : insets.top;
 
@@ -115,7 +127,7 @@ export default function ChatsScreen() {
   });
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]} {...swipePan.panHandlers}>
       <View style={[styles.header, { paddingTop: topPadding + 12, borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.foreground }]}>GhostChat</Text>
         <View style={[styles.lockBadge, { backgroundColor: colors.card, borderRadius: 16, borderColor: colors.border }]}>

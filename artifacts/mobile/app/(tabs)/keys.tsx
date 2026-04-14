@@ -1,14 +1,16 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -22,7 +24,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 import { type ApiSession, api } from "@/services/api";
-import { EXPIRY_OPTIONS, formatKeyForDisplay } from "@/utils/crypto";
+import { EXPIRY_OPTIONS, MAX_URL_LENGTH } from "@/utils/crypto";
+
+const TABS = ["/(tabs)/chats", "/(tabs)/keys", "/(tabs)/profile"] as const;
 
 export default function KeysScreen() {
   const colors = useColors();
@@ -37,6 +41,8 @@ export default function KeysScreen() {
   const [genName, setGenName] = useState("");
   const [genExpiry, setGenExpiry] = useState(86400000);
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+  const [generatedSessionId, setGeneratedSessionId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const [enteredKey, setEnteredKey] = useState("");
   const [enteredKeyError, setEnteredKeyError] = useState("");
@@ -45,6 +51,20 @@ export default function KeysScreen() {
   const [chatName, setChatName] = useState("");
   const [showNameModal, setShowNameModal] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
+
+  const cleanKey = enteredKey.replace(/[\s\-]/g, "");
+  const canValidate = cleanKey.length === 16;
+
+  const swipePan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -60) router.navigate("/(tabs)/profile");
+        else if (g.dx > 60) router.navigate("/(tabs)/chats");
+      },
+    }),
+  ).current;
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -55,6 +75,7 @@ export default function KeysScreen() {
       }),
     onSuccess: (session) => {
       setGeneratedKey(session.key);
+      setGeneratedSessionId(session.id);
       queryClient.invalidateQueries({ queryKey: ["sessions", deviceId] });
       if (Platform.OS !== "web") {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -63,16 +84,31 @@ export default function KeysScreen() {
     onError: () => Alert.alert("Error", "Failed to create session"),
   });
 
-  const handleValidateKey = async () => {
-    const clean = enteredKey.replace(/[\s-]/g, "");
-    if (clean.length !== 16) {
-      setEnteredKeyError("Key must be exactly 16 characters");
-      return;
+  const handleCopyKey = async () => {
+    if (!generatedKey) return;
+    await Clipboard.setStringAsync(generatedKey);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
+  };
+
+  const handleValidateKey = async () => {
+    if (!canValidate) return;
     setIsValidating(true);
     setEnteredKeyError("");
     try {
-      const session = await api.getSessionByKey(clean);
+      const session = await api.getSessionByKey(cleanKey);
+      const alreadyParticipant = await api
+        .getParticipants(session.id)
+        .then((ps) => ps.some((p) => p.deviceId === deviceId))
+        .catch(() => false);
+
+      if (alreadyParticipant) {
+        router.push(`/chat/${session.id}`);
+        return;
+      }
       setFoundSession(session);
       setChatName("");
       setShowNameModal(true);
@@ -103,15 +139,14 @@ export default function KeysScreen() {
       }
       router.push(`/chat/${foundSession.id}`);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed to join session";
-      Alert.alert("Error", msg);
+      Alert.alert("Error", e instanceof Error ? e.message : "Failed to join session");
     } finally {
       setIsJoining(false);
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]} {...swipePan.panHandlers}>
       <View style={[styles.header, { paddingTop: topPadding + 12, borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.foreground }]}>Keys</Text>
       </View>
@@ -132,14 +167,16 @@ export default function KeysScreen() {
           <Text style={[styles.label, { color: colors.mutedForeground }]}>CHAT NAME (optional)</Text>
           <TextInput
             style={[styles.input, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, borderRadius: colors.radius }]}
-            placeholder="e.g. Mission Alpha..."
+            placeholder={`${profile?.codeName ?? "Agent"}'s Chat`}
             placeholderTextColor={colors.mutedForeground}
             value={genName}
             onChangeText={setGenName}
             maxLength={32}
           />
 
-          <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 12 }]}>SESSION DURATION</Text>
+          <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 12 }]}>
+            SESSION DURATION (hours)
+          </Text>
           <View style={styles.expiryRow}>
             {EXPIRY_OPTIONS.map((opt) => (
               <Pressable
@@ -164,22 +201,47 @@ export default function KeysScreen() {
           {generatedKey ? (
             <View style={styles.keyResult}>
               <View style={[styles.keyBox, { backgroundColor: colors.secondary, borderColor: colors.primary, borderRadius: colors.radius }]}>
-                <Text style={[styles.keyText, { color: colors.primary }]}>
-                  {formatKeyForDisplay(generatedKey)}
+                <Text style={[styles.keyText, { color: colors.primary }]} selectable>
+                  {generatedKey}
                 </Text>
               </View>
               <Text style={[styles.keyHint, { color: colors.mutedForeground }]}>
-                Share this key securely. It expires after the selected duration.
+                Share this key with your contact. It expires in {EXPIRY_OPTIONS.find((o) => o.value === genExpiry)?.label}h.
               </Text>
+              <View style={styles.keyActions}>
+                <Pressable
+                  onPress={handleCopyKey}
+                  style={({ pressed }) => [
+                    styles.keyActionBtn,
+                    { backgroundColor: copied ? colors.success + "20" : colors.secondary, borderRadius: colors.radius, borderColor: copied ? colors.success : colors.border, opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Feather name={copied ? "check" : "copy"} size={15} color={copied ? colors.success : colors.primary} />
+                  <Text style={[styles.keyActionText, { color: copied ? colors.success : colors.primary }]}>
+                    {copied ? "Copied!" : "Copy Key"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setGeneratedKey(null);
+                    setGeneratedSessionId(null);
+                    setGenName("");
+                  }}
+                  style={({ pressed }) => [
+                    styles.keyActionBtn,
+                    { backgroundColor: colors.secondary, borderRadius: colors.radius, borderColor: colors.border, opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Feather name="refresh-cw" size={15} color={colors.mutedForeground} />
+                  <Text style={[styles.keyActionText, { color: colors.mutedForeground }]}>New Key</Text>
+                </Pressable>
+              </View>
               <Pressable
-                onPress={() => router.push(`/chat/${queryClient.getQueryData<{ id: string }[]>(["sessions", deviceId])?.[0]?.id ?? ""}`)}
-                style={({ pressed }) => [
-                  styles.goToChatBtn,
-                  { backgroundColor: colors.secondary, borderRadius: colors.radius, opacity: pressed ? 0.8 : 1 },
-                ]}
+                onPress={() => generatedSessionId && router.push(`/chat/${generatedSessionId}`)}
+                style={({ pressed }) => [styles.goToChatBtn, { backgroundColor: colors.secondary, borderRadius: colors.radius, opacity: pressed ? 0.8 : 1 }]}
               >
                 <Feather name="message-circle" size={16} color={colors.primary} />
-                <Text style={[styles.goToChatText, { color: colors.primary }]}>Go to Chats</Text>
+                <Text style={[styles.goToChatText, { color: colors.primary }]}>Open Chat</Text>
               </Pressable>
             </View>
           ) : (
@@ -214,10 +276,24 @@ export default function KeysScreen() {
             Join an existing encrypted session with a shared key.
           </Text>
 
-          <Text style={[styles.label, { color: colors.mutedForeground }]}>SECRET KEY</Text>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, { color: colors.mutedForeground }]}>SECRET KEY</Text>
+            <Text style={[styles.charCount, { color: cleanKey.length === 16 ? colors.success : cleanKey.length > 16 ? colors.destructive : colors.mutedForeground }]}>
+              {cleanKey.length}/16
+            </Text>
+          </View>
           <TextInput
-            style={[styles.input, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: enteredKeyError ? colors.destructive : colors.border, borderRadius: colors.radius, textAlign: "center", letterSpacing: 2 }]}
-            placeholder="Enter 16-character key"
+            style={[
+              styles.input,
+              styles.keyInput,
+              {
+                color: cleanKey.length === 16 ? colors.primary : colors.foreground,
+                backgroundColor: colors.secondary,
+                borderColor: enteredKeyError ? colors.destructive : cleanKey.length === 16 ? colors.primary : colors.border,
+                borderRadius: colors.radius,
+              },
+            ]}
+            placeholder="Enter exactly 16 characters"
             placeholderTextColor={colors.mutedForeground}
             value={enteredKey}
             onChangeText={(t) => {
@@ -226,34 +302,40 @@ export default function KeysScreen() {
             }}
             autoCapitalize="none"
             autoCorrect={false}
-            maxLength={22}
+            maxLength={16}
           />
           {enteredKeyError ? (
             <View style={styles.errorRow}>
               <Feather name="alert-circle" size={13} color={colors.destructive} />
               <Text style={[styles.errorText, { color: colors.destructive }]}>{enteredKeyError}</Text>
             </View>
+          ) : cleanKey.length > 0 && cleanKey.length < 16 ? (
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              {16 - cleanKey.length} more characters needed
+            </Text>
           ) : null}
 
           <Pressable
             onPress={handleValidateKey}
-            disabled={isValidating || enteredKey.replace(/[\s-]/g, "").length < 16}
+            disabled={!canValidate || isValidating}
             style={({ pressed }) => [
               styles.validateBtn,
               {
-                backgroundColor: colors.secondary,
-                borderColor: colors.border,
+                backgroundColor: canValidate && !isValidating ? colors.primary : colors.secondary,
+                borderColor: canValidate && !isValidating ? colors.primary : colors.border,
                 borderRadius: colors.radius,
-                opacity: (isValidating || enteredKey.replace(/[\s-]/g, "").length < 16) ? 0.5 : pressed ? 0.8 : 1,
+                opacity: !canValidate ? 0.4 : pressed ? 0.85 : 1,
               },
             ]}
           >
             {isValidating ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={canValidate ? colors.primaryForeground : colors.mutedForeground} />
             ) : (
               <>
-                <Feather name="search" size={16} color={colors.primary} />
-                <Text style={[styles.validateBtnText, { color: colors.primary }]}>Validate Key</Text>
+                <Feather name="search" size={16} color={canValidate ? colors.primaryForeground : colors.mutedForeground} />
+                <Text style={[styles.validateBtnText, { color: canValidate ? colors.primaryForeground : colors.mutedForeground }]}>
+                  Validate Key
+                </Text>
               </>
             )}
           </Pressable>
@@ -264,11 +346,13 @@ export default function KeysScreen() {
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card, borderRadius: colors.radius }]}>
             <View style={styles.modalHeader}>
-              <Feather name="message-circle" size={20} color={colors.primary} />
+              <View style={[styles.modalIconRing, { borderColor: colors.primary }]}>
+                <Feather name="message-circle" size={20} color={colors.primary} />
+              </View>
               <Text style={[styles.modalTitle, { color: colors.foreground }]}>Name This Chat</Text>
             </View>
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
-              Key found! Give this chat a name so you can identify it.
+              Key verified. Give this chat a name to identify it in your list.
             </Text>
             <TextInput
               style={[styles.input, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, borderRadius: colors.radius }]}
@@ -314,26 +398,34 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   sectionTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
   sectionDesc: { fontSize: 13, fontFamily: "Inter_400Regular", lineHeight: 18 },
+  labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   label: { fontSize: 11, fontFamily: "Inter_600SemiBold", letterSpacing: 2 },
+  charCount: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
   input: { padding: 14, fontSize: 15, fontFamily: "Inter_400Regular", borderWidth: 1 },
-  expiryRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  expiryBtn: { paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
-  expiryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  keyInput: { textAlign: "center", letterSpacing: 3, fontFamily: "Inter_600SemiBold" },
+  expiryRow: { flexDirection: "row", gap: 8 },
+  expiryBtn: { flex: 1, paddingVertical: 12, alignItems: "center", borderWidth: 1 },
+  expiryText: { fontSize: 16, fontFamily: "Inter_700Bold" },
   generateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14 },
   generateBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   keyResult: { gap: 10 },
-  keyBox: { padding: 16, alignItems: "center", borderWidth: 1 },
-  keyText: { fontSize: 16, fontFamily: "Inter_700Bold", letterSpacing: 1 },
+  keyBox: { padding: 20, alignItems: "center", borderWidth: 1.5 },
+  keyText: { fontSize: 20, fontFamily: "Inter_700Bold", letterSpacing: 2 },
   keyHint: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" },
+  keyActions: { flexDirection: "row", gap: 8 },
+  keyActionBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderWidth: 1 },
+  keyActionText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   goToChatBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12 },
   goToChatText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   errorRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   errorText: { fontSize: 12, fontFamily: "Inter_400Regular" },
-  validateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderWidth: 1 },
+  hintText: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  validateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderWidth: 1, marginTop: 4 },
   validateBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.75)", justifyContent: "flex-end" },
   modalContent: { margin: 16, padding: 24, gap: 14, marginBottom: 24 },
-  modalHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  modalHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  modalIconRing: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   modalTitle: { fontSize: 18, fontFamily: "Inter_600SemiBold" },
   modalDesc: { fontSize: 13, fontFamily: "Inter_400Regular", lineHeight: 18 },
   modalBtns: { flexDirection: "row", gap: 10, marginTop: 4 },
